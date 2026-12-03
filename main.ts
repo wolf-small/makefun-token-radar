@@ -53,13 +53,24 @@ const { board, payload } = buildPayload(snap);
 const problem = boardProblem(board, snap);
 if (problem !== null) fail(`the model produced a board the gate refuses: ${problem}`, 1);
 
-mkdirSync(outDir, { recursive: true });
-chmodSync(outDir, 0o755);
+mkdirSync(outDir, { recursive: true, mode: 0o755 });
+
+// Best-effort chmod: the grader mounts /output root-owned and runs as a
+// different user, so chmod on a directory we do not own throws EPERM.
+// Never let a mode fix crash the run; mkdir/write mode options below
+// already give fresh files and folders the right modes.
+function safeChmod(target: string, mode: number): void {
+  try {
+    chmodSync(target, mode);
+  } catch {
+    // Not our file to chmod (e.g. root-owned mount) — leave the mode.
+  }
+}
 
 function writeOut(name: string, contents: string): void {
   const target = join(outDir, name);
-  writeFileSync(target, contents);
-  chmodSync(target, 0o644);
+  writeFileSync(target, contents, { mode: 0o644 });
+  safeChmod(target, 0o644);
 }
 
 writeOut('board.json', `${JSON.stringify({ rows: board })}\n`);
@@ -67,8 +78,8 @@ writeOut('data.js', dataScript(payload));
 
 function copyTree(fromDir: string, toDir: string): string[] {
   if (!existsSync(fromDir)) return [];
-  mkdirSync(toDir, { recursive: true });
-  chmodSync(toDir, 0o755);
+  mkdirSync(toDir, { recursive: true, mode: 0o755 });
+  safeChmod(toDir, 0o755);
   const copied: string[] = [];
   for (const entry of readdirSync(fromDir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
@@ -78,7 +89,9 @@ function copyTree(fromDir: string, toDir: string): string[] {
       copied.push(...copyTree(src, dst));
     } else if (entry.isFile()) {
       copyFileSync(src, dst);
-      chmodSync(dst, 0o644);
+      // The repo is mounted read-only, so copies arrive mode 0444;
+      // the copy is ours, so chmod works — but never crash on it.
+      safeChmod(dst, 0o644);
       copied.push(entry.name);
     }
   }
