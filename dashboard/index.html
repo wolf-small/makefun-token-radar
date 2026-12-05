@@ -78,7 +78,7 @@
   <div class="model-grid">
     <div>
       <h3>Category peer ratio</h3>
-      <p>The median market-cap / TVL of tokenized protocols in the same category, from this snapshot alone. Small peer sets are shrunk toward the global median, and the ratio is clamped to 0.02–1.50 so one outlier cannot run the board.</p>
+      <p>The geometric median market-cap / TVL of tokenized protocols in the same category, from this snapshot alone. Ratios here span four orders of magnitude, so each one is winsorized at the global 5th/95th percentiles and the median is taken in log space — one 400&times; outlier cannot run the board. Small peer sets are shrunk toward the global median, the ratio is clamped to 0.02–1.50, and each category&rsquo;s interquartile range is published below so you can see how tight its comp set is.</p>
     </div>
     <div>
       <h3>Growth</h3>
@@ -93,7 +93,7 @@
       <p>+2% per extra chain the TVL is spread across, up to +10%. Multi-chain reach is worth a little; it never decides the ranking.</p>
     </div>
   </div>
-  <p class="model-note">Every figure comes from the sealed snapshot — no protocol is special-cased by name. Protocols whose token already trades are never ranked here; they sit in the “Already trading” table at the market’s own value. “Records no token” means the snapshot carries no token for it, never that none can exist.</p>
+  <p class="model-note">Every figure comes from the sealed snapshot — no protocol is special-cased by name. Protocols whose token already trades are never ranked here; they sit in the “Already trading” table at the market’s own value. Token status is read from the snapshot’s two token fields: “records no token” (both empty — the only status ranked), “partial record” (exactly one of the two set — the record is incomplete, so the protocol is neither ranked nor treated as priced), and “trading” (both set). Farm plans are sized in five TVL tiers, from a $25 micro position under $10M TVL to $250 at $5B and up; micro-tier plans carry a longer hold and an explicit size-for-failure step.</p>
   <details class="comps-details">
     <summary>Category peer ratios used by this board</summary>
     <div id="compsTable"></div>

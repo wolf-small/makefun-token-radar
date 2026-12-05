@@ -2,7 +2,9 @@
 //
 // Reads the sealed snapshot at /input/snapshot.json (override with
 // --input <file|dir>), scores every rankable pre-token protocol with the
-// peer-comps model in lib/model.ts, then writes into /output:
+// peer-comps model in lib/model.ts (v2: winsorized geometric peer ratios
+// with published quartiles, explicit token status per row, five farm
+// capital tiers), then writes into /output:
 //   board.json    the ranked board the gate checks
 //   data.js       the same board as window.RADAR for the static page
 //   dashboard/    this repo's page (index.html, app.css, app.js)

@@ -238,6 +238,7 @@ th.num { text-align: right; }
 
 .badge-watch { background: #134e4a; color: var(--teal); border: 1px solid #1f7a6e; }
 .badge-early { background: #3a2c10; color: var(--amber); border: 1px solid #7a5c1f; }
+.badge-partial { background: #2c2140; color: #b9a5e8; border: 1px solid #5a4a8a; }
 
 .implied-cell { font-weight: 700; color: var(--amber); }
 .pos { color: var(--green); }

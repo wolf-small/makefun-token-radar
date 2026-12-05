@@ -85,7 +85,8 @@ function renderHeader() {
     '<div>Snapshot as of <strong>' + esc(radar.as_of) + '</strong></div>' +
     '<div>Source: ' + esc(radar.source) + '</div>' +
     '<div>Model: <strong>' + esc(radar.model_version) + '</strong> · global median mcap/TVL <strong>' +
-    radar.global_median_ratio.toFixed(3) + '</strong> over ' + radar.peer_count + ' tokenized peers</div>';
+    radar.global_median_ratio.toFixed(3) + '</strong> over ' + radar.peer_count + ' tokenized peers</div>' +
+    '<div>' + radar.partial_record_size + ' protocols carry a partial token record (one of two fields set) — neither ranked nor priced</div>';
 
   var topImplied = radar.rows.length > 0 ? radar.rows[0].implied_value_usd : 0;
   var stats = [
@@ -105,19 +106,21 @@ function renderHeader() {
 function renderComps() {
   var rows = radar.comps
     .map(function (c) {
+      var iqr = c.p25_ratio === null || c.p75_ratio === null ? '—' : c.p25_ratio.toFixed(3) + ' – ' + c.p75_ratio.toFixed(3);
       return (
         '<tr><td>' + esc(c.category) + '</td><td class="num">' + c.peers + '</td><td class="num">' +
         (c.median_ratio === null ? '—' : c.median_ratio.toFixed(3)) + '</td><td class="num">' +
+        iqr + '</td><td class="num">' +
         c.used_ratio.toFixed(3) + '</td></tr>'
       );
     })
     .join('');
   el('compsTable').innerHTML =
     '<table class="comps-table"><thead><tr><th>Category</th><th class="num">Tokenized peers</th>' +
-    '<th class="num">Median mcap / TVL</th><th class="num">Ratio used (shrunk, clamped)</th></tr></thead>' +
+    '<th class="num">Geometric median mcap / TVL</th><th class="num">Peer interquartile range</th><th class="num">Ratio used (shrunk, clamped)</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>' +
     '<p class="model-note">Categories with no tokenized peer use the global median (' +
-    radar.global_median_ratio.toFixed(3) + '). Shrinkage: (n × median + 3 × global) / (n + 3).</p>';
+    radar.global_median_ratio.toFixed(3) + '). Every ratio is winsorized at the global 5th/95th percentiles before the median; shrinkage: (n × median + 3 × global) / (n + 3). A wide interquartile range means the category&rsquo;s peers disagree — treat that ratio as softer.</p>';
 }
 
 function fillSelect(selectEl, values, allLabel, current) {
@@ -208,6 +211,19 @@ function renderDetail() {
       return '<li>' + esc(s) + '</li>';
     })
     .join('');
+  var comp = null;
+  radar.comps.forEach(function (c) {
+    if (c.category === (row.category || 'Uncategorized')) comp = c;
+  });
+  var peerContext = comp
+    ? comp.peers + (comp.peers === 1 ? ' tokenized peer' : ' tokenized peers') + ' · median ' + comp.median_ratio.toFixed(3) +
+      ' · interquartile ' + comp.p25_ratio.toFixed(3) + ' – ' + comp.p75_ratio.toFixed(3)
+    : 'no tokenized peer in this category — global median used';
+  var statusText = {
+    none_recorded: 'records no token in this snapshot',
+    partial_record: 'partial token record (one of two fields set)',
+    trading: 'token already trading',
+  }[row.token_status] || row.token_status;
   panel.innerHTML =
     '<h2>' + esc(row.name) + '</h2>' +
     '<p class="detail-slug">#' + row.rank + ' · ' + esc(row.slug) + ' · ' + esc(row.category || 'Uncategorized') +
@@ -225,8 +241,9 @@ function renderDetail() {
     '<div class="detail-meta">' +
     '<div>Chains: ' + esc(row.chains.join(', ') || '—') + '</div>' +
     '<div>Tracked since: ' + esc(row.listed_at || 'not reported') + '</div>' +
-    '<div>Token status: records no token in this snapshot</div></div>' +
-    '<h3>How to farm it</h3><ol class="farm-steps">' + steps + '</ol>' +
+    '<div>Peer context: ' + esc(peerContext) + '</div>' +
+    '<div>Token status: ' + esc(statusText) + '</div></div>' +
+    '<h3>How to farm it — ' + esc(row.farm_tier) + ' tier, $' + row.farm_capital_usd + ' position</h3><ol class="farm-steps">' + steps + '</ol>' +
     '<p class="detail-meta">Steps are built from this protocol’s category, chains, TVL and age. Check the protocol’s own page before depositing — points programs change without notice.</p>';
 }
 
@@ -234,8 +251,11 @@ function renderLive() {
   el('liveBody').innerHTML = radar.live
     .map(function (row) {
       var growthCls = row.change_7d === null ? '' : row.change_7d >= 0 ? 'pos' : 'neg';
+      var badge = row.token_status === 'partial_record'
+        ? '<span class="badge badge-partial">Partial record</span>'
+        : '';
       return (
-        '<tr><td><span class="proto-name">' + esc(row.name) + '</span>' +
+        '<tr><td><span class="proto-name">' + esc(row.name) + '</span>' + badge +
         '<span class="proto-slug">' + esc(row.slug) + '</span></td>' +
         '<td>' + esc(row.category || 'Uncategorized') + '</td>' +
         '<td class="num">' + fmtUsd(row.tvl_usd) + '</td>' +
