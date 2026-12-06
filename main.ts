@@ -1,125 +1,107 @@
-// Token launch radar — entrypoint (Node 22, standard library only).
+// Token Launch Radar v3 — entrypoint.
 //
-// Reads the sealed snapshot at /input/snapshot.json (override with
-// --input <file|dir>), scores every rankable pre-token protocol with the
-// peer-comps model in lib/model.ts (v2: winsorized geometric peer ratios
-// with published quartiles, explicit token status per row, five farm
-// capital tiers), then writes into /output:
-//   board.json    the ranked board the gate checks
-//   data.js       the same board as window.RADAR for the static page
-//   dashboard/    this repo's page (index.html, app.css, app.js)
-//   screenshots/  this repo's three captures of that page
-//   dossier.json  buildDossier(...) over the two folders above, written
-//                 last because the scorer rebuilds and byte-compares it
+// Reads the sealed snapshot, builds the banded peer-comps board with
+// lib/model.ts, and writes everything the gate and the judge consume:
+//   /output/board.json     the ranked board (rows with farm steps)
+//   /output/data.js        window.RADAR for the dashboard page
+//   /output/dashboard/     the page (copied from this repository)
+//   /output/screenshots/   the three views (copied from this repository)
+//   /output/dossier.json   buildDossier over dashboard/ + screenshots/
 //
-// Every output file is left mode 0644 and every folder 0755: the grader
-// reads as a different user, and tighter modes fail the run.
+// Local run:  MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
+// Grader run: node main.ts            (reads /input/snapshot.json, writes /output)
 //
-// Local run:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
+// Deterministic: no clock, no randomness, every sort has a slug tie-break,
+// so two runs write byte-identical outputs. Files are written 0644 and
+// subdirectories 0755; the output directory itself is never chmodded or
+// removed (the grader owns it).
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardProblem, buildPayload, dataScript, parseSnap } from './lib/model.ts';
+import { buildRadar, type Snapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
-const repoDir = fileURLToPath(new URL('.', import.meta.url));
+const repoRoot = dirname(fileURLToPath(import.meta.url));
 
-const TEXT_CAP = 65_536;
-const SHOT_CAPS = { max: 4, max_bytes: 524_288 };
-const DASH_CAPS = { max_files: 400, max_bytes: 4_194_304 };
-const PLAIN_FILE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
-function flagValue(name: string, fallback: string): string {
-  const args = process.argv;
-  const at = args.indexOf(`--${name}`);
-  if (at >= 0 && at + 1 < args.length) return args[at + 1]!;
-  const glued = args.find((a) => a.startsWith(`--${name}=`));
-  return glued === undefined ? fallback : glued.slice(name.length + 3);
+/** Resolve the snapshot path: --input wins, else the grader's /input. */
+function inputPath(argv: string[]): string {
+  const i = argv.indexOf('--input');
+  if (i >= 0 && argv[i + 1]) return argv[i + 1]!;
+  return '/input/snapshot.json';
 }
 
-function fail(message: string, code: number): never {
-  process.stderr.write(`token radar: ${message}\n`);
-  process.exit(code);
+/** Resolve the output directory: MAKEFUN_OUTPUT_DIR wins, else /output. */
+function outputDir(): string {
+  return process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 }
 
-const inputArg = flagValue('input', '/input');
-const inputPath = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputPath)) {
-  fail(`no snapshot at ${inputPath} — pass --input <snapshot.json|directory> or mount the sealed /input`, 2);
-}
-const outDir = flagValue('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
-
-const snap = parseSnap(readFileSync(inputPath, 'utf8'));
-const { board, payload } = buildPayload(snap);
-const problem = boardProblem(board, snap);
-if (problem !== null) fail(`the model produced a board the gate refuses: ${problem}`, 1);
-
-mkdirSync(outDir, { recursive: true, mode: 0o755 });
-
-// Best-effort chmod: the grader mounts /output root-owned and runs as a
-// different user, so chmod on a directory we do not own throws EPERM.
-// Never let a mode fix crash the run; mkdir/write mode options below
-// already give fresh files and folders the right modes.
-function safeChmod(target: string, mode: number): void {
-  try {
-    chmodSync(target, mode);
-  } catch {
-    // Not our file to chmod (e.g. root-owned mount) — leave the mode.
-  }
-}
-
-function writeOut(name: string, contents: string): void {
-  const target = join(outDir, name);
-  writeFileSync(target, contents, { mode: 0o644 });
-  safeChmod(target, 0o644);
-}
-
-writeOut('board.json', `${JSON.stringify({ rows: board })}\n`);
-writeOut('data.js', dataScript(payload));
-
-function copyTree(fromDir: string, toDir: string): string[] {
-  if (!existsSync(fromDir)) return [];
-  mkdirSync(toDir, { recursive: true, mode: 0o755 });
-  safeChmod(toDir, 0o755);
-  const copied: string[] = [];
-  for (const entry of readdirSync(fromDir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    const src = join(fromDir, entry.name);
-    const dst = join(toDir, entry.name);
-    if (entry.isDirectory()) {
-      copied.push(...copyTree(src, dst));
-    } else if (entry.isFile()) {
+/** Copy a repository directory into the output tree, files 0644 and
+ *  subdirectories 0755. Only directories this program creates are chmodded. */
+function copyTree(from: string, to: string): number {
+  mkdirSync(to, { recursive: true, mode: 0o755 });
+  chmodSync(to, 0o755);
+  let files = 0;
+  const entries = readdirSync(from, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+  for (const e of entries) {
+    const src = join(from, e.name);
+    const dst = join(to, e.name);
+    if (e.isDirectory()) files += copyTree(src, dst);
+    else if (e.isFile()) {
       copyFileSync(src, dst);
-      // The repo is mounted read-only, so copies arrive mode 0444;
-      // the copy is ours, so chmod works — but never crash on it.
-      safeChmod(dst, 0o644);
-      copied.push(entry.name);
+      chmodSync(dst, 0o644);
+      files += 1;
     }
   }
-  return copied;
+  return files;
 }
 
-const dashFiles = copyTree(join(repoDir, 'dashboard'), join(outDir, 'dashboard'));
-if (!dashFiles.includes('index.html')) fail('dashboard/ holds no index.html to copy', 1);
-if (!dashFiles.some((name) => name.endsWith('.css'))) fail('dashboard/ holds no .css file; the gate requires at least one', 1);
-if (!dashFiles.some((name) => name.endsWith('.js'))) fail('dashboard/ holds no .js file; the gate requires at least one', 1);
-
-const shots = copyTree(join(repoDir, 'screenshots'), join(outDir, 'screenshots'));
-if (shots.length < 3) {
-  fail(`screenshots/ holds ${shots.length} image(s); the entry needs 3: the board, a detail view and a filtered view`, 1);
-}
-for (const name of shots) {
-  if (!PLAIN_FILE.test(name)) fail(`screenshots/${name}: file names are letters, digits and . _ -, 1 to 128 characters`, 1);
-  if (statSync(join(outDir, 'screenshots', name)).size > SHOT_CAPS.max_bytes) {
-    fail(`screenshots/${name} is over the ${SHOT_CAPS.max_bytes}-byte screenshot cap`, 1);
-  }
+/** Write one output file with mode 0644. */
+function writeOut(path: string, data: string | Uint8Array): void {
+  writeFileSync(path, data, { mode: 0o644 });
+  chmodSync(path, 0o644);
 }
 
-writeOut('dossier.json', buildDossier(outDir, { text_max_bytes: TEXT_CAP, screenshots: SHOT_CAPS, dashboard: DASH_CAPS }));
+function main(): void {
+  const input = inputPath(process.argv.slice(2));
+  const out = outputDir();
+  const snapshot = JSON.parse(readFileSync(input, 'utf8')) as Snapshot;
+  const radar = buildRadar(snapshot);
 
-process.stdout.write(
-  `token radar: ${snap.protocols.length} protocols read, ${snap.watchlist.length} on the watchlist, ` +
-    `${board.length} ranked (${payload.early_size} early finds), ${payload.live_size} live tokens set aside\n` +
-    `token radar: wrote board.json, data.js, dashboard/ (${dashFiles.length} files), screenshots/ (${shots.length} images), dossier.json into ${outDir}\n`,
-);
+  // Fail loudly rather than emit a board the gate would refuse: every
+  // watchlist slug must be ranked, the board must hold 100+ rows, ranks
+  // must run 1..N with implied values never rising, and every farm plan
+  // must hold 3-12 steps of 20-600 characters.
+  const ranked = new Set(radar.rows.map((r) => r.slug));
+  const missing = snapshot.watchlist.filter((s) => !ranked.has(s));
+  if (missing.length > 0) throw new Error(`watchlist slugs missing from board: ${missing.join(', ')}`);
+  if (radar.rows.length < 100) throw new Error(`board holds ${radar.rows.length} rows, under the 100-row floor`);
+  radar.rows.forEach((r, i) => {
+    if (r.rank !== i + 1) throw new Error(`rank sequence broken at ${r.slug}: rank ${r.rank}, expected ${i + 1}`);
+    if (i > 0 && r.implied_value_usd > radar.rows[i - 1]!.implied_value_usd) {
+      throw new Error(`implied value rises at rank ${r.rank} (${r.slug})`);
+    }
+    if (r.farm_steps.length < 3 || r.farm_steps.length > 12) {
+      throw new Error(`${r.slug} holds ${r.farm_steps.length} farm steps, outside 3-12`);
+    }
+    for (const s of r.farm_steps) {
+      const len = s.trim().length;
+      if (len < 20 || len > 600) throw new Error(`${r.slug} has a farm step of ${len} characters, outside 20-600`);
+    }
+  });
+
+  mkdirSync(out, { recursive: true });
+  writeOut(join(out, 'board.json'), `${JSON.stringify({ rows: radar.rows }, null, 2)}\n`);
+  writeOut(join(out, 'data.js'), `window.RADAR=${JSON.stringify(radar)};\n`);
+  const dashFiles = copyTree(join(repoRoot, 'dashboard'), join(out, 'dashboard'));
+  const shotFiles = copyTree(join(repoRoot, 'screenshots'), join(out, 'screenshots'));
+  writeOut(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536 }));
+
+  console.log(
+    `token radar: ${snapshot.protocols.length} protocols read, ${snapshot.watchlist.length} on the watchlist, ` +
+    `${radar.rows.length} ranked (${radar.early_size} early finds), ${radar.peers_used} peers used, ${radar.outlier_count} outliers set aside`,
+  );
+  console.log(`token radar: wrote board.json, data.js, dashboard/ (${dashFiles} files), screenshots/ (${shotFiles} images), dossier.json into ${out}`);
+}
+
+main();

@@ -3,119 +3,102 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<title>Token Launch Radar — banded peer comps</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="masthead">
-  <div class="masthead-inner">
-    <div>
-      <h1>Token Launch Radar</h1>
-      <p class="tagline">Protocols that record no token yet, ranked by what that token would be worth if the record stayed as it is — and how to farm each one.</p>
-    </div>
-    <div class="snapshot-card" id="snapshotCard"></div>
+<header class="top">
+  <div class="title-block">
+    <h1>Token Launch Radar</h1>
+    <p class="sub">Protocols that record no token yet, ranked by what that token would be worth if the record stayed as it is — and how to farm each one.</p>
+    <p class="formula">Implied value = TVL &times; peer ratio (category &times; TVL band) &times; growth &times; maturity &times; chain breadth. Every figure comes from the sealed snapshot; no name is special-cased. Full method below the board.</p>
   </div>
-  <div class="stat-strip" id="statStrip"></div>
-  <p class="formula-strip">Model: implied value = TVL &times; category peer ratio &times; growth &times; maturity &times; chain breadth — every figure from the sealed snapshot, no name special-cased. Full method and peer ratios below the board.</p>
+  <div class="prov" id="prov"></div>
 </header>
 
-<section class="controls" aria-label="Board controls">
-  <label class="control">
-    <span>Search</span>
-    <input id="searchBox" type="search" placeholder="Name, slug or chain…" autocomplete="off">
-  </label>
-  <label class="control">
-    <span>Category</span>
-    <select id="categorySelect"></select>
-  </label>
-  <label class="control">
-    <span>Chain</span>
-    <select id="chainSelect"></select>
-  </label>
-  <label class="control">
-    <span>Sort by</span>
-    <select id="sortSelect">
-      <option value="rank">Implied value (rank)</option>
-      <option value="tvl">TVL, largest first</option>
-      <option value="growth">7-day growth, fastest first</option>
-      <option value="age">Age, oldest first</option>
-      <option value="name">Name, A to Z</option>
-    </select>
-  </label>
-  <label class="control check-control">
-    <input id="watchOnly" type="checkbox">
-    <span>Watchlist only</span>
-  </label>
-  <div class="result-count" id="resultCount"></div>
+<section class="kpis" id="kpis"></section>
+
+<section class="controls" aria-label="Board filters">
+  <label>Search<input id="q" type="search" placeholder="Name, slug or chain..."></label>
+  <label>Category<select id="cat"></select></label>
+  <label>Chain<select id="chain"></select></label>
+  <label>Sort by<select id="sort">
+    <option value="rank">Implied value (rank)</option>
+    <option value="tvl">TVL</option>
+    <option value="growth">7-day change</option>
+    <option value="age">Age tracked</option>
+    <option value="ratio">Implied / TVL</option>
+  </select></label>
+  <label>Flag<select id="flag">
+    <option value="">Any flag</option>
+    <option value="thin-cell">Thin cell</option>
+    <option value="wide-iqr">Wide IQR</option>
+    <option value="young">Young</option>
+    <option value="sharp-move">Sharp move</option>
+    <option value="single-chain">Single chain</option>
+  </select></label>
+  <label class="check"><input id="watch" type="checkbox"> Watchlist only</label>
+  <span class="count" id="count"></span>
 </section>
 
-<main class="board-layout">
-  <section class="board-panel" aria-label="Ranked board">
-    <table class="board-table">
-      <thead>
-        <tr>
-          <th data-sort="rank">Rank</th>
-          <th data-sort="name">Protocol</th>
-          <th>Category</th>
-          <th data-sort="tvl" class="num">TVL</th>
-          <th data-sort="growth" class="num">7-day</th>
-          <th data-sort="age" class="num">Age</th>
-          <th class="num">Implied value</th>
-          <th class="num">Implied / TVL</th>
-        </tr>
-      </thead>
-      <tbody id="boardBody"></tbody>
+<main class="layout">
+  <section class="board-wrap">
+    <table class="board">
+      <thead><tr>
+        <th>Rank</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7-day</th><th>Age</th>
+        <th>Peer median (IQR)</th><th>Implied value</th><th>Implied / TVL</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
     </table>
-    <p class="empty-note" id="emptyNote" hidden>No protocol matches this filter. Clear the search or pick another category.</p>
   </section>
-
-  <aside class="detail-panel" id="detailPanel" aria-label="Protocol detail"></aside>
+  <aside class="detail" id="detail"></aside>
 </main>
 
-<section class="model-panel" aria-label="Valuation model">
-  <h2>How the implied value is built</h2>
-  <p class="formula">implied value = TVL &times; category peer ratio &times; growth &times; maturity &times; chain breadth</p>
-  <div class="model-grid">
-    <div>
-      <h3>Category peer ratio</h3>
-      <p>The geometric median market-cap / TVL of tokenized protocols in the same category, from this snapshot alone. Ratios here span four orders of magnitude, so each one is winsorized at the global 5th/95th percentiles and the median is taken in log space — one 400&times; outlier cannot run the board. Small peer sets are shrunk toward the global median, the ratio is clamped to 0.02–1.50, and each category&rsquo;s interquartile range is published below so you can see how tight its comp set is.</p>
-    </div>
-    <div>
-      <h3>Growth</h3>
-      <p>Seven-day TVL change, clamped to −50%…+100% and weighted at 0.35. Momentum lifts a protocol; a shrinking one is marked down, but never to zero.</p>
-    </div>
-    <div>
-      <h3>Maturity</h3>
-      <p>Days tracked with no token recorded, saturating at three years (0.70 → 1.00). A protocol that has run for years without a token carries more weight than a newcomer.</p>
-    </div>
-    <div>
-      <h3>Chain breadth</h3>
-      <p>+2% per extra chain the TVL is spread across, up to +10%. Multi-chain reach is worth a little; it never decides the ranking.</p>
-    </div>
+<section class="method" id="method">
+  <h2>How the radar prices a launch that has not happened</h2>
+  <div class="method-grid">
+    <article>
+      <h3>1. Token status, no grey zone</h3>
+      <p><strong>Trading</strong> means a gecko id, a symbol and a positive market cap are all recorded — only those protocols price the board. <strong>Records no token</strong> means all three fields are empty — only those can be ranked. Everything between (a symbol with no market cap, a market cap recorded as 0) is a <strong>partial record</strong>: listed in the ledger below, never priced, never farmed as pre-token.</p>
+    </article>
+    <article>
+      <h3>2. Peers by category and size</h3>
+      <p>Each tokenized peer contributes one ratio, market cap over TVL. Peers are grouped into <strong>category &times; TVL-band cells</strong> (five bands from under $25M to $2B and up), so a small lending market is priced by small lending markets, not by mega-cap exchanges. A cell with three or more peers prices alone; a thin cell <strong>blends its category ratio with its TVL-band ratio</strong> in log space, each already shrunk to the global mean — and the row says which level priced it.</p>
+    </article>
+    <article>
+      <h3>3. Winsorize, blend, shrink</h3>
+      <p>Ratios are clamped to the global <strong>p10&ndash;p90</strong> first, then inside any cell of six or more peers to its <strong>p25&ndash;p75</strong>. A cell blends its winsorized geometric mean with its median and <strong>shrinks toward the global mean with weight n/(n+4)</strong>, so a one-peer cell can never set a price alone. The used ratio is clamped to 0.03&ndash;1.50. Every row shows its cell's median and interquartile range.</p>
+    </article>
+    <article>
+      <h3>4. Outliers named, not hidden</h3>
+      <p>A peer whose market cap is above <strong>5&times; TVL</strong> or below <strong>0.005&times; TVL</strong>, or beyond the <strong>log-space Tukey far-out fence (3&times; IQR)</strong> of its category, is excluded from every cell and listed in the outlier ledger with the reason. Board rows carry their own flags: thin cell, wide IQR, young, sharp move, single chain.</p>
+    </article>
   </div>
-  <p class="model-note">Every figure comes from the sealed snapshot — no protocol is special-cased by name. Protocols whose token already trades are never ranked here; they sit in the “Already trading” table at the market’s own value. Token status is read from the snapshot’s two token fields: “records no token” (both empty — the only status ranked), “partial record” (exactly one of the two set — the record is incomplete, so the protocol is neither ranked nor treated as priced), and “trading” (both set). Farm plans are sized in five TVL tiers, from a $25 micro position under $10M TVL to $250 at $5B and up; micro-tier plans carry a longer hold and an explicit size-for-failure step.</p>
-  <details class="comps-details">
-    <summary>Category peer ratios used by this board</summary>
-    <div id="compsTable"></div>
-  </details>
+  <div id="tiers"></div>
 </section>
 
-<section class="live-panel" aria-label="Already trading">
-  <h2>Already trading — set aside, never ranked</h2>
-  <p>These protocols’ tokens already trade, so the market has priced them. The radar shows the market’s own numbers and keeps them out of the pre-token ranking.</p>
-  <table class="live-table">
-    <thead>
-      <tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th><th class="num">7-day</th></tr>
-    </thead>
-    <tbody id="liveBody"></tbody>
-  </table>
+<section class="peers">
+  <h2>Peer comps by category</h2>
+  <p class="note">One row per category over its tokenized peers after the outlier screen and global winsorize. Median and interquartile range describe the peers; the used ratio is the shrunk blend that prices the board. Band-level cells price each row and are named in its detail view.</p>
+  <div id="peer-table"></div>
 </section>
 
-<footer class="colophon">
-  <p>Implied value is this radar’s model claim, not a prediction that a token will be issued and not financial advice. Farm steps are templates built from each protocol’s category, chains, TVL and age — always check the protocol’s own page before putting money in.</p>
+<section class="ledgers">
+  <div class="ledger-col">
+    <h2>Outlier ledger</h2>
+    <p class="note">Tokenized peers excluded from every cell, with the fence each one crossed. They are evidence about the market, not inputs to the price.</p>
+    <div id="outliers"></div>
+  </div>
+  <div class="ledger-col">
+    <h2>Token-status ledger</h2>
+    <div id="status-ledger"></div>
+  </div>
+</section>
+
+<footer>
+  <p>An implied value is this model's claim about what a token would be worth if the protocol's record stayed as it is — not a prediction that a token will be issued, and not financial advice. "Records no token" describes the snapshot's fields, never proof that no token exists. Farm steps describe how a reader could use each protocol; costs are estimates and any position can lose value.</p>
 </footer>
 
-<noscript><p style="padding:18px">This radar needs JavaScript to render the board from its data file.</p></noscript>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
